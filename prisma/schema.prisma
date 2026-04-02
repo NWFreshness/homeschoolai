@@ -1,0 +1,240 @@
+// HomeschoolAI Database Schema
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// AUTH & USER MANAGEMENT
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String?
+  name          String?
+  role          UserRole  @default(PARENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  profile        Profile?
+  children       Child[]
+  pods           PodMember[]
+  sessions       Session[]
+  familySettings FamilySettings?
+
+  @@map("users")
+}
+
+enum UserRole {
+  PARENT
+  ADMIN
+}
+
+model Profile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  avatarUrl String?
+  bio       String?
+  location  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("profiles")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("sessions")
+}
+
+// ============================================
+// FAMILY MANAGEMENT
+// ============================================
+
+model Child {
+  id        String   @id @default(cuid())
+  parentId  String
+  parent    User     @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  name      String
+  age       Int
+  grade     String
+  avatarUrl String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  enrollments Enrollment[]
+  lessons     Lesson[]
+  progress    Progress[]
+
+  @@map("children")
+}
+
+// ============================================
+// CURRICULUM & LESSONS
+// ============================================
+
+model Subject {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  color     String   // hex color for calendar display
+  icon      String?  // lucide icon name
+  createdAt DateTime @default(now())
+
+  // Relations
+  lessons     Lesson[]
+  enrollments Enrollment[]
+  progress    Progress[]
+
+  @@map("subjects")
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  childId   String
+  child     Child    @relation(fields: [childId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([childId, subjectId])
+  @@map("enrollments")
+}
+
+model Lesson {
+  id              String       @id @default(cuid())
+  childId         String
+  child           Child        @relation(fields: [childId], references: [id], onDelete: Cascade)
+  subjectId       String
+  subject         Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  title           String
+  description     String?
+  objectives      String[]     // array of learning objectives
+  instructions    Json?       // structured step-by-step instructions
+  materials       String[]     // materials needed
+  durationMinutes Int
+  scheduledDate   DateTime
+  scheduledTime   String?      // HH:MM format
+  status          LessonStatus @default(PENDING)
+  videoUrl        String?
+  worksheetUrl    String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  // Relations
+  progress Progress[]
+
+  @@index([childId, scheduledDate])
+  @@map("lessons")
+}
+
+enum LessonStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+model Progress {
+  id          String   @id @default(cuid())
+  childId     String
+  child       Child    @relation(fields: [childId], references: [id], onDelete: Cascade)
+  subjectId   String
+  subject     Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  lessonId    String?
+  lesson      Lesson?  @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  completedAt DateTime @default(now())
+
+  @@map("progress")
+}
+
+// ============================================
+// POD COMMUNITY
+// ============================================
+
+model Pod {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  location    String?
+  imageUrl    String?
+  isPublic    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  members PodMember[]
+  events  PodEvent[]
+
+  @@map("pods")
+}
+
+model PodMember {
+  id        String         @id @default(cuid())
+  podId     String
+  pod       Pod            @relation(fields: [podId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      PodMemberRole  @default(MEMBER)
+  canTeach  String[]       // subjects they can teach/help with
+  distance  Float?         // miles away
+  createdAt DateTime       @default(now())
+
+  @@unique([podId, userId])
+  @@map("pod_members")
+}
+
+enum PodMemberRole {
+  OWNER
+  MEMBER
+}
+
+model PodEvent {
+  id          String   @id @default(cuid())
+  podId       String
+  pod         Pod      @relation(fields: [podId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  location    String?
+  eventDate   DateTime
+  createdAt   DateTime @default(now())
+
+  @@map("pod_events")
+}
+
+// ============================================
+// AI SETTINGS & PREFERENCES
+// ============================================
+
+model FamilySettings {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  aiScheduleEnabled    Boolean  @default(true)
+  aiRecommendations    Boolean  @default(true)
+  schoolDaysPerWeek    Int      @default(5)
+  schoolHoursPerDay    Int      @default(4)
+  preferredStartTime   String   @default("09:00")
+  breakDurationMinutes Int      @default(15)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("family_settings")
+}
